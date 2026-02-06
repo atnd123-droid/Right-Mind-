@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Right Mind</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { margin:0; font:18px sans-serif; background:#f8f9fb; height:100vh; display:flex; align-items:center; justify-content:center; color:#333; }
+    .buttons { display:flex; gap:15px; margin-bottom:10px; }
+    button { font-size:18px; padding:12px 30px; background:#3498db; color:white; border:none; border-radius:40px; box-shadow:0 3px 8px #0001; cursor:pointer; }
+    button:active { background:#2980b9; }
+    #out { display:none; background:white; padding:20px; margin-top:15px; border-radius:12px; max-width:90%; text-align:left; box-shadow:0 2px 8px #0001; }
+    .verse { font-style:italic; font-size:15px; color:#555; margin:15px 0 10px; }
+    .questions p { margin:10px 0; font-weight:500; }
+    #streak { margin-bottom:15px; font-size:14px; color:#777; }
+    #confetti { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10; }
+    .petal { position:absolute; width:8px; height:8px; background:#3498db; border-radius:50%; opacity:0.8; animation:fall 0.9s forwards; }
+    @keyframes fall { to { top:100vh; opacity:0; } }
+  </style>
+</head>
+<body>
+<div id="streak"></div>
+<div class="buttons">
+  <button id="mic">🎙️ Speak</button>
+  <button id="text">What’s on your mind?</button>
+</div>
+
+<div id="out">
+  <p id="tag"></p>
+  <p class="verse">Finally, brothers and sisters, whatever is true, whatever is noble, whatever is right, whatever is pure, whatever is lovely, whatever is admirable—if anything is excellent or praiseworthy—think about such things. — Philippians 4:8</p>
+  <div class="questions">
+    <p>1. Is it true?</p>
+    <p>2. Can you absolutely know it’s true?</p>
+    <p>3. How do you react when you believe it?</p>
+    <p>4. Who would you be without the thought?</p>
+  </div>
+  <div>Peace level: <input type="range" min="1" max="5" value="3" id="score"></div>
+</div>
+
+<div id="confetti"></div>
+
+<script>
+let streak = localStorage.getItem('streak') || 0;
+let lastUsed = localStorage.getItem('lastUsed') || '';
+let today = new Date().toDateString();
+
+if (today !== lastUsed) {
+  let yesterday = new Date(Date.now() - 86400000).toDateString();
+  streak = (lastUsed === yesterday) ? parseInt(streak) + 1 : 1;
+  localStorage.setItem('streak', streak);
+  localStorage.setItem('lastUsed', today);
+}
+document.getElementById('streak').textContent = streak ? `${streak} days clear.` : '';
+
+const qs = [
+  "1. Is it true?",
+  "2. Can you absolutely know it’s true?",
+  "3. How do you react when you believe it?",
+  "4. Who would you be without the thought?"
+];
+
+const micBtn = document.getElementById('mic');
+const textBtn = document.getElementById('text');
+const out = document.getElementById('out');
+const tagP = document.getElementById('tag');
+const score = document.getElementById('score');
+const confetti = document.getElementById('confetti');
+
+function tagThought(thought) {
+  return /worried|scared|afraid/i.test(thought) ? 'Fear' :
+         /mad|angry/i.test(thought) ? 'Anger' :
+         /slow|stupid|fail|lazy/i.test(thought) ? 'Self-doubt' :
+         'Neutral';
+}
+
+function showConfetti() {
+  for (let i = 0; i < 20; i++) {
+    let p = document.createElement('div');
+    p.className = 'petal';
+    p.style.left = (Math.random() * 100) + 'vw';
+    p.style.top = '-10px';
+    p.style.animationDelay = (i * 0.1) + 's';
+    confetti.appendChild(p);
+    setTimeout(() => p.remove(), 1000);
+  }
+}
+
+textBtn.addEventListener('click', () => {
+  let thought = prompt('What are you thinking?') || '';
+  if (thought.trim()) {
+    tagP.textContent = 'Tagged: ' + tagThought(thought);
+    out.style.display = 'block';
+    textBtn.style.display = 'none';
+    micBtn.style.display = 'none';
+  }
+});
+
+micBtn.addEventListener('click', async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mediaRecorder = new MediaRecorder(stream);
+    const chunks = [];
+    let thought = '';
+
+    mediaRecorder.ondataavailable = e => chunks.push(e.data);
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(chunks, { type: 'audio/ogg' });
+      const reader = new FileReader();
+      reader.readAsDataURL(blob);
+      reader.onloadend = () => {
+        fetch('https://api.openai.com/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: {
+            'Authorization': 'Bearer YOUR_KEY_HERE',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'whisper-1',
+            file: blob
+          })
+        }).then(r => r.json()).then(data => {
+          thought = data.text;
+          tagP.textContent = 'Tagged: ' + tagThought(thought);
+          out.style.display = 'block';
+          textBtn.style.display = 'none';
+          micBtn.style.display = 'none';
+        });
+      };
+    };
+    mediaRecorder.start();
+    setTimeout(() => mediaRecorder.stop(), 5000);
+  } catch (err) {
+    prompt('Mic failed. Type instead.');
+  }
+});
+
+score.addEventListener('input', () => {
+  document.getElementById('score').nextSibling.textContent = score.value;
+});
+
+score.addEventListener('change', () => {
+  showConfetti();
+  setTimeout(() => {
+    out.style.display = 'none';
+    textBtn.style.display = 'inline-block';
+    micBtn.style.display = 'inline-block';
+  }, 2000);
+});
+</script>
+</body>
+</html>
